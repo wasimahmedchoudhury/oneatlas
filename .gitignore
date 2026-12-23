@@ -39,3 +39,42 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/src/generated/prisma
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# AI development tools
+.agents/
+.claude/
+.windsurf/
+skills-lock.json
+
+# Temporary upgrade files
+.oneatlas-ui-backup/
+oneatlas-upgrade.cjs
+oneatlas-v2.cjs
+*.bak
+
+# Generated Prisma Client
+/lib/generated/prisma/
+
+# Dependencies
+node_modules/
+
+# Next.js build files
+.next/
+out/
+
+# Vercel
+.vercel/
+
+# TypeScript
+*.tsbuildinfo
+
+# Operating system files
+.DS_Store
+Thumbs.db

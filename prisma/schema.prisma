@@ -1,0 +1,273 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ========================================
+// ENUMS
+// ========================================
+
+enum ModelType {
+  CHAT
+  EMBEDDING
+  IMAGE
+  AUDIO
+  VIDEO
+  MULTIMODAL
+  RERANKING
+}
+
+enum ModelStatus {
+  ACTIVE
+  PREVIEW
+  DEPRECATED
+}
+
+enum LabKind {
+  AI_COMPANY
+  RESEARCH_LAB
+  ORGANIZATION
+}
+
+enum ModalityDirection {
+  INPUT
+  OUTPUT
+}
+
+enum BenchmarkCategory {
+  GENERAL
+  KNOWLEDGE
+  REASONING
+  MATH
+  CODING
+  MULTIMODAL
+  INSTRUCTION_FOLLOWING
+}
+
+// ========================================
+// TABLE 1: AI LABS / COMPANIES
+// ========================================
+
+model Lab {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  kind        LabKind @default(AI_COMPANY)
+  description String? @db.Text
+  website     String?
+  logoUrl     String?
+  country     String?
+  foundedYear Int?
+
+  models Model[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([kind])
+  @@map("labs")
+}
+
+// ========================================
+// TABLE 2: AI MODEL PROVIDERS
+// ========================================
+
+model Provider {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  description String? @db.Text
+  website     String?
+  logoUrl     String?
+  country     String?
+  isActive    Boolean @default(true)
+
+  modelLinks ModelProvider[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("providers")
+}
+
+// ========================================
+// TABLE 3: AI MODELS
+// ========================================
+
+model Model {
+  id          String      @id @default(cuid())
+  name        String
+  slug        String      @unique
+  description String?     @db.Text
+  modelType   ModelType   @default(CHAT)
+  status      ModelStatus @default(ACTIVE)
+
+  releaseDate     DateTime?
+  version         String?
+  contextWindow   Int?
+  maxOutputTokens Int?
+  knowledgeCutoff String?
+
+  openWeights Boolean @default(false)
+  license     String?
+
+  labId String?
+  lab   Lab?    @relation(fields: [labId], references: [id], onDelete: SetNull)
+
+  providers        ModelProvider[]
+  capabilities     ModelCapability[]
+  modalities       ModelModality[]
+  benchmarkResults ModelBenchmark[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([modelType, status])
+  @@index([labId])
+  @@index([releaseDate])
+  @@map("models")
+}
+
+// ========================================
+// TABLE 4: MODEL PROVIDERS AND PRICING
+// ========================================
+
+model ModelProvider {
+  id         String @id @default(cuid())
+  modelId    String
+  providerId String
+
+  apiModelId  String?
+  docsUrl     String?
+  isAvailable Boolean @default(true)
+
+  inputPricePerMillion  Decimal? @db.Decimal(12, 6)
+  outputPricePerMillion Decimal? @db.Decimal(12, 6)
+  currency              String   @default("USD") @db.VarChar(3)
+
+  contextWindowOverride Int?
+  maxOutputOverride     Int?
+
+  model    Model    @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([modelId, providerId])
+  @@index([providerId, isAvailable])
+  @@map("model_providers")
+}
+
+// ========================================
+// TABLE 5: MODEL CAPABILITIES
+// ========================================
+
+model Capability {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  description String? @db.Text
+
+  models ModelCapability[]
+
+  @@map("capabilities")
+}
+
+// ========================================
+// TABLE 6: MODEL CAPABILITY RELATION
+// ========================================
+
+model ModelCapability {
+  modelId      String
+  capabilityId String
+
+  model      Model      @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  capability Capability @relation(fields: [capabilityId], references: [id], onDelete: Cascade)
+
+  @@id([modelId, capabilityId])
+  @@map("model_capabilities")
+}
+
+// ========================================
+// TABLE 7: MODALITIES
+// ========================================
+
+model Modality {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  description String? @db.Text
+
+  models ModelModality[]
+
+  @@map("modalities")
+}
+
+// ========================================
+// TABLE 8: MODEL MODALITY RELATION
+// ========================================
+
+model ModelModality {
+  modelId    String
+  modalityId String
+  direction  ModalityDirection
+
+  model    Model    @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  modality Modality @relation(fields: [modalityId], references: [id], onDelete: Cascade)
+
+  @@id([modelId, modalityId, direction])
+  @@map("model_modalities")
+}
+
+// ========================================
+// TABLE 9: BENCHMARK DEFINITIONS
+// ========================================
+
+model Benchmark {
+  id             String            @id @default(cuid())
+  name           String            @unique
+  slug           String            @unique
+  category       BenchmarkCategory
+  description    String?           @db.Text
+  sourceUrl      String?
+  higherIsBetter Boolean           @default(true)
+
+  results ModelBenchmark[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+  @@map("benchmarks")
+}
+
+// ========================================
+// TABLE 10: MODEL BENCHMARK RESULTS
+// ========================================
+
+model ModelBenchmark {
+  id          String @id @default(cuid())
+  modelId     String
+  benchmarkId String
+
+  score       Decimal @db.Decimal(12, 4)
+  scoreUnit   String? @db.VarChar(32)
+  sampleCount Int?
+  sourceUrl   String?
+  notes       String? @db.Text
+
+  evaluatedAt DateTime @default(now())
+
+  model     Model     @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  benchmark Benchmark @relation(fields: [benchmarkId], references: [id], onDelete: Cascade)
+
+  @@index([modelId, benchmarkId])
+  @@index([benchmarkId, score])
+  @@index([evaluatedAt])
+  @@map("model_benchmarks")
+}
