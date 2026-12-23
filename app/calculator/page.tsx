@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import {
   Calculator,
   DollarSign,
@@ -40,6 +40,7 @@ type Provider = {
 
 type Offer = {
   id: string;
+  tiered?: boolean;
   providerName: string;
   modelName: string;
   modelSlug: string;
@@ -74,9 +75,95 @@ function readTokens(value: string) {
   return amount;
 }
 
+const catalogUrl = "https://openrouter.ai/api/v1/models";
+
+function perMillion(value: unknown) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  if (!String(value).trim()) return null;
+  const rate = Number(value) * 1_000_000;
+  return Number.isFinite(rate) && rate >= 0 ? Number(rate.toPrecision(12)) : null;
+}
+
+type CatalogRow = {
+  id?: string;
+  name?: string;
+  architecture?: {input_modalities?: string[]; output_modalities?: string[]};
+  pricing?: { prompt?: unknown; completion?: unknown; overrides?: unknown[] };
+};
+
+function parseCatalog(rows: CatalogRow[]) {
+  const unique = new Map<string, Offer>();
+  for (const row of rows) {
+    if (!row || typeof row.id !== "string" || !row.id.trim() ||
+        typeof row.name !== "string" || !row.name.trim() ||
+        !row.architecture?.input_modalities?.includes("text") ||
+        !row.architecture.output_modalities?.includes("text")) continue;
+    const inputPrice = perMillion(row.pricing?.prompt);
+    const outputPrice = perMillion(row.pricing?.completion);
+    if (inputPrice === null || outputPrice === null) continue;
+    unique.set(row.id, {
+      id: row.id, modelSlug: row.id, modelName: row.name,
+      providerName: "OpenRouter", inputPrice, outputPrice,
+      tiered: Boolean(row.pricing?.overrides?.length),
+    });
+  }
+  return [...unique.values()].sort((a,b) => a.modelName.localeCompare(b.modelName));
+}
+
 export default function CalculatorPage() {
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [selectedModel, setSelectedModel] = useState("");
+  const [snapshot, setSnapshot] = useState<{rates: Offer[]; time: string} | null>(null);
+  const hasRates = useRef(false);
+  const [failed, setFailed] = useState(false);
+  const [pending, setPending] = useState(true);
+  const [source, setSource] = useState<"demo"|"catalog">("catalog");
+  const [request, setRequest] = useState(0);
+  const [query, setQuery] = useState("");
+  const [chosen, setChosen] = useState("");
+  useEffect(() => {
+    let disposed = false;
+    let active: AbortController | undefined;
+    async function update() {
+      if (active) return;
+      const controller = new AbortController();
+      active = controller;
+      setPending(true);
+      const timer = window.setTimeout(() => controller.abort(), 15000);
+      try {
+        const response = await fetch(catalogUrl, {
+          signal: controller.signal, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+        });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!Array.isArray(data?.data)) throw new Error();
+        const rates = parseCatalog(data.data);
+        if (!rates.length) throw new Error();
+        if (!disposed) {
+          hasRates.current = true;
+          setSnapshot({rates, time: new Date().toLocaleString()});
+          setFailed(false);
+          setChosen(old => old || rates[0].modelSlug);
+        }
+      } catch {
+        if (!disposed) {setFailed(true); if (!hasRates.current) setSource("demo");}
+      } finally {
+        window.clearTimeout(timer);
+        active = undefined;
+        if (!disposed) setPending(false);
+      }
+    }
+    void update();
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void update();
+    }, 900000);
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+      active?.abort();
+    };
+  }, [request]);
+  const catalog = source === "catalog";
+  const [demo, setOffers] = useState<Offer[]>([]);
+  const [demoModel, setDemoModel] = useState("");
   const [selectedOffer, setSelectedOffer] = useState("");
 
   const [inputTokens, setInputTokens] = useState("10000000");
@@ -123,6 +210,7 @@ export default function CalculatorPage() {
               continue;
             }
 
+            if (!String(link.inputPricePerMillion).trim() || !String(link.outputPricePerMillion).trim()) continue;
             const inputPrice = Number(link.inputPricePerMillion);
             const outputPrice = Number(link.outputPricePerMillion);
 
@@ -170,10 +258,13 @@ export default function CalculatorPage() {
     return () => controller.abort();
   }, []);
 
+  const offers = catalog ? snapshot?.rates ?? null : demo;
+  const selectedModel = catalog ? chosen : demoModel;
+  const setSelectedModel = catalog ? setChosen : setDemoModel;
   const models = useMemo(() => {
     const uniqueModels = new Map<string, string>();
 
-    for (const offer of offers) {
+    for (const offer of offers ?? []) {
       uniqueModels.set(offer.modelSlug, offer.modelName);
     }
 
@@ -185,7 +276,7 @@ export default function CalculatorPage() {
 
   const activeModel = selectedModel || models[0]?.slug || "";
 
-  const providerOptions = offers.filter(
+  const providerOptions = (offers ?? []).filter(
     (offer) => offer.modelSlug === activeModel
   );
 
@@ -218,7 +309,8 @@ export default function CalculatorPage() {
     totalCost > 0 ? (outputCost / totalCost) * 100 : 0;
 
   function resetCalculator() {
-    setSelectedModel("");
+    setQuery("");
+    setSelectedModel(models[0]?.slug ?? "");
     setSelectedOffer("");
     setInputTokens("10000000");
     setOutputTokens("2000000");
@@ -245,33 +337,41 @@ export default function CalculatorPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 text-slate-100">
 
-      {/* Page header */}
-
-      <section className="relative overflow-hidden rounded-2xl border border-indigo-400/15 bg-gradient-to-br from-[#111b35] via-[#15172d] to-[#28184b] p-6 sm:p-8">
-
-        <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-purple-500/15 blur-3xl" />
-
-        <div className="relative">
-          <div className="mb-4 flex items-center gap-2 text-sm font-medium text-indigo-300">
-            <Calculator size={20} />
-            OneAtlas Pricing Tools
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-indigo-300">
+            <Calculator size={18}/> OneAtlas pricing tools
           </div>
-
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            AI Cost{" "}
-            <span className="bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
-              Calculator
-            </span>
-          </h1>
-
-          <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-400 sm:text-base">
-            Estimate your AI API expenses using model pricing,
-            provider rates and monthly token consumption.
-          </p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">AI Cost Calculator</h1>
+          <p className="mt-2 text-sm text-slate-400">Plan your monthly spend using text token rates in USD.</p>
         </div>
+        <div className="flex rounded-xl border border-white/10 bg-slate-900 p-1">
+          {(["catalog","demo"] as const).map(mode =>
+            <button key={mode} type="button" aria-pressed={catalog === (mode==="catalog")}
+              onClick={() => {setSource(mode);setQuery(""); if(mode==="catalog" && failed && !pending)setRequest(n=>n+1)}}
+              className={"rounded-lg px-4 py-2 text-sm font-medium "+(catalog === (mode==="catalog")?"bg-indigo-600 text-white":"text-slate-300 hover:bg-white/5")}>
+              {mode==="catalog"?"OpenRouter":"Demo"}
+            </button>)}
+        </div>
+      </header>
+      <section className="rounded-2xl border border-white/10 bg-gradient-to-r from-[#101d34] to-[#201938] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div aria-live="polite">
+            <p className="font-semibold">{catalog ? snapshot ? "OpenRouter · "+models.length+" text models" : "Fetching OpenRouter rates…" : "Demo prices · Illustrative data only"}</p>
+            <p className="mt-1 text-sm text-slate-300">{catalog && snapshot ? "Fetched "+snapshot.time+" · Checks every 15 minutes while visible" : catalog ? "Public catalog · No API key" : "Estimates use the OneAtlas sample dataset."}</p>
+          </div>
+          <div className="flex items-center gap-4 text-sm">
+            <a className="text-indigo-200 underline underline-offset-4" href="https://openrouter.ai/models" target="_blank" rel="noopener noreferrer">OpenRouter models ↗</a>
+            <button type="button" disabled={pending} onClick={()=>setRequest(n=>n+1)} className="flex items-center gap-2 rounded-lg border border-white/20 px-3 py-2 hover:bg-white/10 disabled:opacity-60">
+              <RefreshCcw size={15} className={pending?"animate-spin":""}/> {pending?"Checking":"Refresh rates"}
+            </button>
+          </div>
+        </div>
+        {failed && <p role="alert" className="mt-3 text-sm text-amber-300">{catalog?"Refresh failed. Showing the last successful rates, which may be outdated.":"OpenRouter unavailable. Demo prices are shown."}</p>}
+        {catalog && snapshot && <p className="mt-3 text-xs leading-5 text-slate-300">Base text rates only. Routing, caching, long prompts and extra fees may change your bill. {currentOffer?.tiered && <strong className="text-amber-300">This model has pricing tiers.</strong>}</p>}
       </section>
 
-      {loading ? (
+      {(catalog ? !snapshot : loading) ? (
         <div className={`${panelStyle} flex items-center justify-center gap-3 py-20`}>
           <LoaderCircle
             className="animate-spin text-indigo-400"
@@ -281,7 +381,7 @@ export default function CalculatorPage() {
             Loading model pricing...
           </span>
         </div>
-      ) : error || offers.length === 0 ? (
+      ) : (!catalog && error) || !offers?.length ? (
         <div className={`${panelStyle} text-center`}>
           <AlertCircle
             className="mx-auto mb-3 text-red-400"
@@ -289,7 +389,7 @@ export default function CalculatorPage() {
           />
 
           <p className="text-slate-300">
-            {error || "No complete USD token pricing is available."}
+            {(!catalog && error) || "No complete USD token pricing is available."}
           </p>
 
           <button
@@ -300,6 +400,8 @@ export default function CalculatorPage() {
             Try again
           </button>
         </div>
+      ) : catalog && !currentOffer ? (
+        <button className={panelStyle} onClick={resetCalculator}>Model no longer listed. Reset calculator</button>
       ) : currentOffer ? (
         <>
           <div className="grid min-w-0 gap-6 lg:grid-cols-2">
@@ -332,9 +434,10 @@ export default function CalculatorPage() {
                   htmlFor="calculator-model"
                   className="mb-2 block text-sm text-slate-400"
                 >
-                  Select AI model
+                  Select AI model (current selection stays visible)
                 </label>
 
+                <input type="search" aria-label="Filter model options" placeholder="Filter dropdown by model name or ID" value={query} onChange={e=>setQuery(e.target.value)} className={inputStyle+" mb-2"}/>
                 <select
                   id="calculator-model"
                   value={activeModel}
@@ -344,7 +447,7 @@ export default function CalculatorPage() {
                   }}
                   className={inputStyle}
                 >
-                  {models.map((model) => (
+                  {models.filter(m=>m.slug===activeModel || (m.name+" "+m.slug).toLowerCase().includes(query.trim().toLowerCase())).map((model) => (
                     <option key={model.slug} value={model.slug}>
                       {model.name}
                     </option>
@@ -715,7 +818,7 @@ export default function CalculatorPage() {
                 </p>
 
                 <p className="mt-3 text-xs leading-5 text-slate-500">
-                  Illustrative demo pricing in USD per million tokens.
+                  {catalog ? "OpenRouter base prices in USD per million text tokens." : "Illustrative demo pricing in USD per million tokens."}
                   Only models with complete input and output pricing
                   are included. Estimates exclude taxes, discounts,
                   caching and additional provider charges.
