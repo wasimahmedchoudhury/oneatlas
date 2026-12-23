@@ -1,5 +1,5 @@
 "use client";
-
+import FavouriteButton from "./favourite-button";
 import {useState} from "react";
 import Link from "next/link";
 import {LayoutGrid, List, ArrowUpRight, GitCompareArrows} from "lucide-react";
@@ -39,15 +39,40 @@ export default function CatalogResults({models,provider}:{models:AIModel[],provi
   const [list,setList]=useState(false);
   const [chosen,setChosen]=useState<string[]>([]);
   const labels=["Context","Input","Output"];
-  function pick(m:AIModel){
-    const active=chosen.includes(m.slug);
-    return <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-300">
-      <input type="checkbox" aria-label={"Compare "+m.name} checked={active}
-        disabled={!active && chosen.length>=4} className="size-4 accent-indigo-500"
-        onChange={()=>setChosen(active?chosen.filter(s=>s!==m.slug):[...chosen,m.slug])}/>
-      Compare
-    </label>
-  }
+  function pick(m: AIModel) {
+  const active = chosen.includes(m.slug);
+
+  return (
+    <div className="inline-flex items-center gap-3">
+      <FavouriteButton
+        name={m.name}
+        slug={m.slug}
+      />
+
+      <label
+        className="inline-flex cursor-pointer
+          items-center gap-2 text-xs text-slate-300"
+      >
+        <input
+          type="checkbox"
+          aria-label={"Compare " + m.name}
+          checked={active}
+          disabled={!active && chosen.length >= 4}
+          className="size-4 accent-indigo-500"
+          onChange={() =>
+            setChosen(
+              active
+                ? chosen.filter((s) => s !== m.slug)
+                : [...chosen, m.slug]
+            )
+          }
+        />
+
+        Compare
+      </label>
+    </div>
+  );
+}
   return <section className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-xs text-slate-400">Lowest demo prices in USD per 1M tokens · Input and output may use different providers.</p>

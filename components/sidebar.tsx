@@ -14,7 +14,8 @@ import {
   Menu,
   X,
   Database,
-  Calculator,
+   Calculator,
+  Heart,
 } from "lucide-react";
 
 const navigation = [
@@ -55,6 +56,11 @@ const tools = [
     name: "Cost Calculator",
     href: "/calculator",
     icon: Calculator,
+  },
+  {
+    name: "Favourites",
+    href: "/favourites",
+    icon: Heart,
   },
 ];
 
