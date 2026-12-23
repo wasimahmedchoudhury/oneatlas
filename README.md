@@ -1,4 +1,44 @@
-# OneAtlas — AI Model Discovery & Intelligence Platform
+# OneAtlas — AI Model Discovery & Intelligence Platform## 🚀 Live Demo
+
+[Visit OneAtlas Website](https://oneatlas-rouge-one.vercel.app/)
+
+## 📸 Website Preview
+
+### Dashboard
+
+![Dashboard](screenshots/homepage.png)
+
+### Explore AI Models
+
+![Explore Models](screenshots/models.png)
+
+### Model Details
+
+![Model Details](screenshots/model-details.png)
+
+### Model Comparison
+
+![Model Comparison](screenshots/compare.png)
+
+### Rankings and Benchmarks
+
+![Rankings](screenshots/rankings.png)
+
+### AI Labs
+
+![AI Labs](screenshots/labs.png)
+
+### Providers
+
+![Providers](screenshots/providers.png)
+
+## 🚀 Live Demo
+
+🌐 [Visit OneAtlas](https://oneatlas-rouge-one.vercel.app/)
+
+## 📸 Website Preview
+
+Screenshots of the OneAtlas platform.
 
 OneAtlas is a full-stack AI model discovery platform that helps developers,
 AI engineers and researchers explore, compare and evaluate AI models
