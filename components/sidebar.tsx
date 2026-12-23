@@ -17,6 +17,7 @@ import {
   Calculator,
   Heart,
   ChartColumn,
+  Compass,
 } from "lucide-react";
 
 const navigation = [
@@ -67,6 +68,11 @@ const tools = [
     name: "Analytics",
     href: "/analytics",
     icon: ChartColumn,
+  },
+  {
+    name: "Model Finder",
+    href: "/finder",
+    icon: Compass,
   },
 ];
 
